@@ -73,14 +73,16 @@ def build_portfolio_report(state: dict) -> str:
 
 def send_reply(chat_id: str, text: str) -> None:
     url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/sendMessage"
-    requests.post(
+    resp = requests.post(
         url,
         json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
         timeout=10,
     )
+    print("sendMessage status:", resp.status_code, resp.text[:200])
 
 def main() -> None:
     if not BOT_TOKEN:
+        print("ERROR: TELEGRAM_BOT_TOKEN secret is empty.")
         return
 
     state = load_state()
@@ -88,7 +90,9 @@ def main() -> None:
     url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/getUpdates"
     resp = requests.get(url, params={"offset": offset, "timeout": 5}, timeout=15)
     data = resp.json()
+    print("getUpdates status:", resp.status_code, "ok:", data.get("ok"), "count:", len(data.get("result", [])))
     if not data.get("ok"):
+        print("Telegram error:", data)
         return
 
     should_reply = False
@@ -99,6 +103,7 @@ def main() -> None:
         msg = upd.get("message") or {}
         chat_id = str((msg.get("chat") or {}).get("id", ""))
         text = (msg.get("text") or "").strip().lower()
+        print("Seen message:", chat_id, repr(text))
 
         if chat_id == ALLOWED_CHAT_ID and (
             text.startswith("/start") or text.startswith("/portfolio")
@@ -107,6 +112,9 @@ def main() -> None:
 
     if should_reply:
         send_reply(ALLOWED_CHAT_ID, build_portfolio_report(state))
+        print("Sent portfolio reply.")
+    else:
+        print("No matching /start or /portfolio message found.")
 
     save_state(state)
 
