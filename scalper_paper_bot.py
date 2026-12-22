@@ -275,3 +275,4 @@ class IntradayScalper:
             time.sleep(POLL_SECONDS)
 
 if __name__ == "__main__":
+        IntradayScalper().run()
