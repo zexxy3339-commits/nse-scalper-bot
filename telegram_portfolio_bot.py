@@ -1,34 +1,114 @@
-name: Daily NSE Paper Bots (1-3)
+import json
+import os
+from pathlib import Path
+import requests
+import yfinance as yf
 
-on:
-  schedule:
-    - cron: "45 9 * * 1-5"   # 03:15 PM IST, Mon-Fri (UTC)
-  workflow_dispatch: {}
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+ALLOWED_CHAT_ID = str(os.getenv("TELEGRAM_CHAT_ID", "6594630019"))
+STATE_FILE = Path("portfolio_state.json")
 
-permissions:
-  contents: write
+DEFAULT_STATE = {
+    "last_update_id": 0,
+    "bots": {
+        "BOT 1 | paper_trader": {"cash": 10000.0, "holdings": {}},
+        "BOT 2 | v3_portfolio": {"cash": 6000.0, "holdings": {}},
+        "BOT 3 | quant_ensemble": {"cash": 5000.0, "holdings": {}},
+        "BOT 4 | scalper": {"cash": 25000.0, "holdings": {}},
+    },
+}
 
-jobs:
-  run-daily-bots:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install yfinance pandas numpy pytz requests
-      - name: Run Bots 1 to 3
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python paper_trader.py
-          python v3_portfolio_bot.py
-          python bot3_quant_ensemble.py
-      - name: Save updated state files
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@https://github.com"
-          git add -A
-          git diff --cached --quiet || (git commit -m "Update daily bot state" && git push)
+def load_state() -> dict:
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    return json.loads(json.dumps(DEFAULT_STATE))
+
+def save_state(state: dict) -> None:
+    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+def fetch_ltp(symbol: str) -> float | None:
+    try:
+        df = yf.download(symbol, period="2d", interval="5m", progress=False)
+        if df.empty:
+            return None
+        close_col = df["Close"]
+        if hasattr(close_col, "columns"):
+            close_col = close_col.iloc[:, 0]
+        return float(close_col.dropna().iloc[-1])
+    except Exception:
+        return None
+
+def build_portfolio_report(state: dict) -> str:
+    lines = ["LIVE PAPER PORTFOLIO (ALL 4 BOTS)", ""]
+    grand_total = 0.0
+    price_cache: dict[str, float | None] = {}
+
+    for bot_name, info in state.get("bots", {}).items():
+        cash = float(info.get("cash", 0.0))
+        holdings = info.get("holdings", {})
+        holdings_val = 0.0
+        pos_lines = []
+
+        for sym, pos in holdings.items():
+            qty = float(pos.get("qty", 0))
+            avg = float(pos.get("avg", 0.0))
+            if qty == 0:
+                continue
+            if sym not in price_cache:
+                price_cache[sym] = fetch_ltp(sym)
+            ltp = price_cache[sym] if price_cache[sym] is not None else avg
+            val = qty * ltp
+            pnl = (ltp - avg) * qty
+            holdings_val += val
+            pos_lines.append(f"  - {sym}: {qty:g} @ Rs.{ltp:.2f} (P&L: Rs.{pnl:+.2f})")
+
+        bot_total = cash + holdings_val
+        grand_total += bot_total
+        lines.append(f"{bot_name}: Rs.{bot_total:,.2f} (Cash: Rs.{cash:,.2f})")
+        lines.extend(pos_lines if pos_lines else ["  - No open positions"])
+
+    lines.append("")
+    lines.append(f"Combined Value: Rs.{grand_total:,.2f}")
+    return "\n".join(lines)
+
+def send_reply(chat_id: str, text: str) -> None:
+    url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/sendMessage"
+    requests.post(
+        url,
+        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+        timeout=10,
+    )
+
+def main() -> None:
+    if not BOT_TOKEN:
+        return
+
+    state = load_state()
+    offset = int(state.get("last_update_id", 0)) + 1
+    url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/getUpdates"
+    resp = requests.get(url, params={"offset": offset, "timeout": 5}, timeout=15)
+    data = resp.json()
+    if not data.get("ok"):
+        return
+
+    should_reply = False
+    for upd in data.get("result", []):
+        upd_id = int(upd["update_id"])
+        state["last_update_id"] = max(int(state.get("last_update_id", 0)), upd_id)
+
+        msg = upd.get("message") or {}
+        chat_id = str((msg.get("chat") or {}).get("id", ""))
+        text = (msg.get("text") or "").strip().lower()
+
+        if chat_id == ALLOWED_CHAT_ID and (
+            text.startswith("/start") or text.startswith("/portfolio")
+        ):
+            should_reply = True
+
+    if should_reply:
+        send_reply(ALLOWED_CHAT_ID, build_portfolio_report(state))
+
+    save_state(state)
+
+if __name__ == "__main__":
+    main()
