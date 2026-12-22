@@ -1,0 +1,18 @@
+{
+  "cash": 417.8735538635258,
+  "slots": {
+    "PHARMABEES.NS": {
+      "shares": 110,
+      "entry_price": 32.63999938964844,
+      "weight": 0.6
+    },
+    "BANKBEES.NS": {
+      "shares": 3,
+      "entry_price": 662.0499877929688,
+      "weight": 0.4
+    }
+  },
+  "liquid_shares": 0,
+  "liquid_entry": 0.0,
+  "last_rebalance": "2026-12-18"
+}
