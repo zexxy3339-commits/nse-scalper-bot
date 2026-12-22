@@ -1,4 +1,5 @@
-﻿import os
+import json
+import os
 import time
 from datetime import datetime, timedelta
 import pytz
@@ -15,6 +16,7 @@ WATCHLIST = [
     "SBIN.NS",
 ]
 BOT_TAG = "[BOT 4 | SCALPER]"
+SHARED_STATE_FILE = "portfolio_state.json"
 
 INITIAL_CAPITAL = 25000.0
 LEVERAGE = 5.0
@@ -25,12 +27,12 @@ COOLDOWN_MINUTES = 15        # Wait 15m before re-entering the same stock
 POLL_SECONDS = 60
 IST = pytz.timezone("Asia/Kolkata")
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "PASTE_YOUR_BOT_TOKEN_HERE")
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "6594630019")
 # =================================================
 
 def send_telegram(text: str) -> None:
-    if not BOT_TOKEN or BOT_TOKEN == "PASTE_YOUR_BOT_TOKEN_HERE":
+    if not BOT_TOKEN:
         return
     url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/sendMessage"
     payload = {
@@ -43,6 +45,31 @@ def send_telegram(text: str) -> None:
     except requests.RequestException as exc:
         print(f"Telegram alert failed: {exc}")
 
+def sync_shared_state(capital: float, position: dict | None) -> None:
+    shared = {"last_update_id": 0, "bots": {}}
+    if os.path.exists(SHARED_STATE_FILE):
+        try:
+            with open(SHARED_STATE_FILE, "r", encoding="utf-8") as f:
+                shared = json.load(f)
+        except Exception:
+            pass
+
+    shared.setdefault("bots", {})
+    holdings = {}
+    if position:
+        signed_qty = position["qty"] if position["side"] == "LONG" else -position["qty"]
+        holdings[position["symbol"]] = {
+            "qty": signed_qty,
+            "avg": round(float(position["entry"]), 2),
+        }
+
+    shared["bots"]["BOT 4 | scalper"] = {
+        "cash": round(float(capital), 2),
+        "holdings": holdings,
+    }
+    with open(SHARED_STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(shared, f, indent=2)
+
 class IntradayScalper:
     def __init__(self):
         self.capital = INITIAL_CAPITAL
@@ -51,6 +78,7 @@ class IntradayScalper:
         self.trades_today = 0
         self.cooldown_until = {}
         self.kill_switch_notified = False
+        sync_shared_state(self.capital, self.position)
 
     def estimate_intraday_charges(self, entry_val: float, exit_val: float) -> float:
         buy_brok = min(20.0, entry_val * 0.0003)
@@ -144,6 +172,7 @@ class IntradayScalper:
             print(f"[{now_ist:%H:%M:%S}] {msg.replace(chr(10), ' | ')}")
             send_telegram(msg)
             self.position = None
+            sync_shared_state(self.capital, self.position)
 
     def try_entry(self, data: dict, now_ist: datetime) -> bool:
         if self.position:
@@ -188,6 +217,7 @@ class IntradayScalper:
             "tp": tp,
         }
         self.trades_today += 1
+        sync_shared_state(self.capital, self.position)
         action = "BUY" if side == "LONG" else "SELL SHORT"
         msg = (
             f"{action} {qty} {symbol} @ Rs.{price:.2f}\n"
@@ -216,6 +246,7 @@ class IntradayScalper:
                 )
                 print(end_msg)
                 send_telegram(end_msg)
+                sync_shared_state(self.capital, self.position)
                 break
 
             if self.position:
@@ -244,4 +275,3 @@ class IntradayScalper:
             time.sleep(POLL_SECONDS)
 
 if __name__ == "__main__":
-    IntradayScalper().run()
