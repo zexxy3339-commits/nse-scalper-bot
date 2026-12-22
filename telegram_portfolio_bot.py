@@ -8,20 +8,21 @@ BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 ALLOWED_CHAT_ID = str(os.getenv("TELEGRAM_CHAT_ID", "6594630019"))
 STATE_FILE = Path("portfolio_state.json")
 
-DEFAULT_STATE = {
-    "last_update_id": 0,
-    "bots": {
-        "BOT 1 | paper_trader": {"cash": 10000.0, "holdings": {}},
-        "BOT 2 | v3_portfolio": {"cash": 6000.0, "holdings": {}},
-        "BOT 3 | quant_ensemble": {"cash": 5000.0, "holdings": {}},
-        "BOT 4 | scalper": {"cash": 25000.0, "holdings": {}},
-    },
+DEFAULT_BOTS = {
+    "BOT 1 | paper_trader": {"cash": 10000.0, "holdings": {}},
+    "BOT 2 | v3_portfolio": {"cash": 6000.0, "holdings": {}},
+    "BOT 3 | quant_ensemble": {"cash": 5000.0, "holdings": {}},
+    "BOT 4 | scalper": {"cash": 25000.0, "holdings": {}},
 }
 
 def load_state() -> dict:
+    state = {"last_update_id": 0, "bots": {}}
     if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    return json.loads(json.dumps(DEFAULT_STATE))
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    bots = state.setdefault("bots", {})
+    for name, default_info in DEFAULT_BOTS.items():
+        bots.setdefault(name, json.loads(json.dumps(default_info)))
+    return state
 
 def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -43,7 +44,8 @@ def build_portfolio_report(state: dict) -> str:
     grand_total = 0.0
     price_cache: dict[str, float | None] = {}
 
-    for bot_name, info in state.get("bots", {}).items():
+    for bot_name in sorted(state.get("bots", {}).keys()):
+        info = state["bots"][bot_name]
         cash = float(info.get("cash", 0.0))
         holdings = info.get("holdings", {})
         holdings_val = 0.0
@@ -57,10 +59,13 @@ def build_portfolio_report(state: dict) -> str:
             if sym not in price_cache:
                 price_cache[sym] = fetch_ltp(sym)
             ltp = price_cache[sym] if price_cache[sym] is not None else avg
-            val = qty * ltp
             pnl = (ltp - avg) * qty
-            holdings_val += val
-            pos_lines.append(f"  - {sym}: {qty:g} @ Rs.{ltp:.2f} (P&L: Rs.{pnl:+.2f})")
+            if qty > 0:
+                holdings_val += qty * ltp
+                pos_lines.append(f"  - LONG {sym}: {qty:g} @ Rs.{ltp:.2f} (P&L: Rs.{pnl:+.2f})")
+            else:
+                holdings_val += pnl
+                pos_lines.append(f"  - SHORT {sym}: {abs(qty):g} @ Rs.{ltp:.2f} (P&L: Rs.{pnl:+.2f})")
 
         bot_total = cash + holdings_val
         grand_total += bot_total
@@ -90,13 +95,14 @@ def main() -> None:
     url = "https://" + "api.telegram.org" + f"/bot{BOT_TOKEN}/getUpdates"
     resp = requests.get(url, params={"offset": offset, "timeout": 5}, timeout=15)
     data = resp.json()
-    print("getUpdates status:", resp.status_code, "ok:", data.get("ok"), "count:", len(data.get("result", [])))
+    results = data.get("result", [])
+    print("getUpdates status:", resp.status_code, "ok:", data.get("ok"), "count:", len(results))
     if not data.get("ok"):
         print("Telegram error:", data)
         return
 
     should_reply = False
-    for upd in data.get("result", []):
+    for upd in results:
         upd_id = int(upd["update_id"])
         state["last_update_id"] = max(int(state.get("last_update_id", 0)), upd_id)
 
