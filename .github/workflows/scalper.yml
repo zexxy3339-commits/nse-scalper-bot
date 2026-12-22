@@ -1,0 +1,22 @@
+name: NSE Paper Scalper
+
+on:
+  schedule:
+    - cron: "55 3 * * 1-5"   # 09:25 AM IST, Mon-Fri (UTC)
+  workflow_dispatch: {}
+
+jobs:
+  run-scalper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install yfinance pandas pytz requests
+      - name: Run scalper bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scalper_paper_bot.py
