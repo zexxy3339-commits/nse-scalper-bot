@@ -1,5 +1,5 @@
 {
-  "last_update_id": 440890588,
+  "last_update_id": 440890589,
   "bots": {
     "BOT 1 | paper_trader": {
       "cash": 73.36,
@@ -31,6 +31,10 @@
           "avg": 32.64
         }
       }
+    },
+    "BOT 4 | scalper": {
+      "cash": 25000.0,
+      "holdings": {}
     }
   }
 }
