@@ -1,0 +1,36 @@
+{
+  "last_update_id": 0,
+  "bots": {
+    "BOT 1 | paper_trader": {
+      "cash": 73.36,
+      "holdings": {
+        "BANKBEES.NS": {
+          "qty": 15,
+          "avg": 660.95
+        }
+      }
+    },
+    "BOT 2 | v3_portfolio": {
+      "cash": 417.87,
+      "holdings": {
+        "PHARMABEES.NS": {
+          "qty": 110,
+          "avg": 32.64
+        },
+        "BANKBEES.NS": {
+          "qty": 3,
+          "avg": 662.05
+        }
+      }
+    },
+    "BOT 3 | quant_ensemble": {
+      "cash": 2516.88,
+      "holdings": {
+        "PHARMABEES.NS": {
+          "qty": 76,
+          "avg": 32.64
+        }
+      }
+    }
+  }
+}
