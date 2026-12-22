@@ -250,3 +250,4 @@ def run_v3_bot():
 
 
 if __name__ == "__main__":
+    run_v3_bot()
