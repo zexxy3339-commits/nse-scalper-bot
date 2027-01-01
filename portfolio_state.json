@@ -2,11 +2,11 @@
   "last_update_id": 440890600,
   "bots": {
     "BOT 1 | paper_trader": {
-      "cash": 73.36,
+      "cash": 46.38,
       "holdings": {
-        "BANKBEES.NS": {
-          "qty": 15,
-          "avg": 660.95
+        "PHARMABEES.NS": {
+          "qty": 304,
+          "avg": 32.17
         }
       }
     },
